@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMR Điều hành nội bộ — HCMUTE</title>
+  <script>
+    (function () {
+      var saved = localStorage.getItem("amr_theme");
+      if (!saved) {
+        saved = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      document.documentElement.setAttribute("data-theme", saved);
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+
+<body>
+  <!-- ===================================================================== -->
+  <!-- 1. TOP NAVIGATION BAR                                                 -->
+  <!-- ===================================================================== -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg class="ico" viewBox="0 0 24 24">
+            <rect x="4" y="7" width="16" height="10" rx="2.5"></rect>
+            <circle cx="8.5" cy="17" r="2"></circle>
+            <circle cx="15.5" cy="17" r="2"></circle>
+            <path d="M9 7V5h6v2"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-name">
+            <span>Xe tự hành vận chuyển linh kiện</span>
+            <span class="brand-badge">HCMUTE</span>
+          </h1>
+          <p class="brand-meta">PGS. TS. Phan Văn Ca — Chống Định Khang, Phạm Trung Kiên</p>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="status-chip num" title="Địa chỉ mạng Raspberry Pi 4">
+          <span id="conn-dot" class="dot"></span>
+          <span id="badge-ip">--</span>
+        </div>
+
+        <div class="status-chip num" title="Kết nối vi điều khiển STM32">
+          <span id="badge-uart-dot" class="dot"></span>
+          <span id="badge-uart">STM32</span>
+        </div>
+
+        <div id="pill-bat" class="status-chip bat-chip num" title="Nguồn pin Li-ion 4S">
+          <span id="badge-bat">--.- V</span>
+          <div class="bat-meter"><div id="bat-bar" class="bat-fill"></div></div>
+        </div>
+
+        <button id="btn-theme" class="icon-btn" onclick="toggleTheme()" title="Đổi giao diện Sáng / Tối" aria-label="Đổi giao diện Sáng hoặc Tối">
+          <svg id="icon-moon" class="ico" viewBox="0 0 24 24">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path>
+          </svg>
+          <svg id="icon-sun" class="ico hidden" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </button>
+
+        <button id="btn-header-estop" class="action-btn estop-btn" onclick="toggleEstop()">
+          <svg class="ico" viewBox="0 0 24 24">
+            <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"></polygon>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+          <span id="estop-label">Dừng khẩn cấp</span>
+        </button>
+
+        <button class="icon-btn danger-hover" onclick="safeShutdown()" title="Tắt Raspberry Pi 4 an toàn" aria-label="Tắt Raspberry Pi 4 an toàn">
+          <svg class="ico" viewBox="0 0 24 24">
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+            <line x1="12" y1="2" x2="12" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- 2. MAIN WORKSPACE (TWO CALM ARCHITECTURAL SHEETS)                     -->
+  <!-- ===================================================================== -->
+  <main class="workspace">
+
+    <!-- LEFT SHEET: UNIFIED OPTICAL STAGE & PROXIMITY SENSORS -->
+    <section class="sheet">
+      <div class="stage-wrap">
+        <div class="stage-header">
+          <div class="stage-label">
+            <span class="dot"></span>
+            <span>Camera quan sát ArUco</span>
+          </div>
+          <span class="section-hint num" id="v-fps">-- FPS</span>
+        </div>
+
+        <div class="video-stage">
+          <img id="video-stream" src="/video_feed" alt="Luồng video trực tiếp từ camera" />
+          <div class="reticle"></div>
+
+          <div id="vis-target-badge" class="target-pill hidden num">
+            Đang khóa <strong id="v-target">--</strong>
+          </div>
+        </div>
+
+        <div class="steering-scale num">
+          <span>Độ lệch tâm</span>
+          <div class="scale-track">
+            <div class="scale-center"></div>
+            <div id="dev-bar" class="scale-fill"></div>
+          </div>
+          <span id="v-enorm" class="scale-readout">0.000</span>
+        </div>
+      </div>
+
+      <!-- Hairline 4-Cell Vision Telemetry Strip -->
+      <div class="hairline-strip-4">
+        <div class="metric-cell">
+          <div class="cell-label">Mốc trong khung</div>
+          <div class="cell-val is-accent num" id="v-visible">Chưa thấy</div>
+        </div>
+        <div class="metric-cell">
+          <div class="cell-label">Khoảng cách mốc</div>
+          <div class="cell-val num" id="v-dist">-- mm</div>
+        </div>
+        <div class="metric-cell">
+          <div class="cell-label">Bề rộng ảnh</div>
+          <div class="cell-val num" id="v-width">-- px</div>
+        </div>
+        <div class="metric-cell">
+          <div class="cell-label">Tín hiệu lái PD</div>
+          <div class="cell-val is-accent num" id="t-pd-u">0.000</div>
+        </div>
+      </div>
+
+      <!-- 3-Direction Ultrasonic Proximity -->
+      <div class="sheet-section">
+        <div class="section-bar">
+          <h2 class="section-title">Khoảng cách an toàn phía trước</h2>
+          <span class="section-hint num">Ngưỡng dừng 300 mm · Cập trạm 120 mm</span>
+        </div>
+
+        <div class="sonar-row">
+          <div id="card-us-l" class="sonar-item is-empty">
+            <div class="sonar-top">
+              <span>Trái -45°</span>
+              <span class="num">HC-SR04</span>
+            </div>
+            <div id="us-l-val" class="sonar-reading num">-- mm</div>
+            <div class="sonar-bar-track"><div id="us-l-bar" class="sonar-bar-fill"></div></div>
+          </div>
+
+          <div id="card-us-m" class="sonar-item is-center is-empty">
+            <div class="sonar-top">
+              <span>Chính diện 0°</span>
+              <span class="num">Ưu tiên</span>
+            </div>
+            <div id="us-m-val" class="sonar-reading num">-- mm</div>
+            <div class="sonar-bar-track"><div id="us-m-bar" class="sonar-bar-fill"></div></div>
+          </div>
+
+          <div id="card-us-r" class="sonar-item is-empty">
+            <div class="sonar-top">
+              <span>Phải +45°</span>
+              <span class="num">HC-SR04</span>
+            </div>
+            <div id="us-r-val" class="sonar-reading num">-- mm</div>
+            <div class="sonar-bar-track"><div id="us-r-bar" class="sonar-bar-fill"></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT SHEET: MISSION STATUS, DISPATCH, DRIVE & TELEOP -->
+    <section class="sheet">
+
+      <!-- 1. Mission Status -->
+      <div class="sheet-section">
+        <div class="section-bar">
+          <span id="fsm-state" class="state-pill num">IDLE</span>
+          <button class="action-btn" onclick="clearFaults()">
+            <svg class="ico" viewBox="0 0 24 24">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+              <path d="M3 3v5h5"></path>
+            </svg>
+            <span>Đặt lại</span>
+          </button>
+        </div>
+
+        <p id="fsm-note" class="fsm-summary">
+          Sẵn sàng nhận lệnh. Chọn một trạm bên dưới để xe bắt đầu di chuyển.
+        </p>
+
+        <button id="btn-confirm-dock" class="dock-cta hidden" onclick="confirmDock()">
+          <svg class="ico" viewBox="0 0 24 24">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+          <span>Xác nhận đã giao nhận hàng</span>
+        </button>
+
+        <div id="alarm-box" class="banner banner-warn hidden">
+          <strong id="alarm-text"></strong>
+        </div>
+
+        <div id="fault-box" class="banner banner-danger hidden num">
+          Cờ bảo vệ phần cứng: <strong id="fault-list"></strong>
+        </div>
+      </div>
+
+      <!-- 2. Station Dispatch -->
+      <div class="sheet-section">
+        <div class="section-bar">
+          <h2 class="section-title">Điều phối đến trạm</h2>
+          <span class="section-hint">Tự động dò và bám mốc</span>
+        </div>
+
+        <div class="station-row">
+          <button id="btn-st-1" class="station-card" onclick="dispatchStation(1)">
+            <div class="station-title">
+              <span>Trạm 1</span>
+              <svg class="ico" viewBox="0 0 24 24"><path d="M7 17L17 7M7 7h10v10"></path></svg>
+            </div>
+            <div class="station-sub num">Marker ID 0</div>
+          </button>
+
+          <button id="btn-st-2" class="station-card" onclick="dispatchStation(2)">
+            <div class="station-title">
+              <span>Trạm 2</span>
+              <svg class="ico" viewBox="0 0 24 24"><path d="M7 17L17 7M7 7h10v10"></path></svg>
+            </div>
+            <div class="station-sub num">Marker ID 1</div>
+          </button>
+
+          <button id="btn-st-3" class="station-card" onclick="dispatchStation(3)">
+            <div class="station-title">
+              <span>Trạm 3</span>
+              <svg class="ico" viewBox="0 0 24 24"><path d="M7 17L17 7M7 7h10v10"></path></svg>
+            </div>
+            <div class="station-sub num">Marker ID 2</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- 3. Drive & Power Telemetry (Hairline 2x2 Grid) -->
+      <div class="sheet-section" style="padding-bottom: 10px;">
+        <div class="section-bar" style="margin-bottom: 0;">
+          <h2 class="section-title">Động cơ và nguồn điện</h2>
+          <span class="section-hint num" id="t-source">Nguồn: --</span>
+        </div>
+      </div>
+      <div class="hairline-grid-2">
+        <div class="metric-cell">
+          <div class="cell-label">Điện áp pin 4S</div>
+          <div class="cell-val num" id="t-bat">--.- V</div>
+          <div class="cell-sub num" id="t-cell">Trung bình -- V/cell</div>
+        </div>
+        <div class="metric-cell">
+          <div class="cell-label">Công suất PWM (Trái / Phải)</div>
+          <div class="cell-val is-accent num" id="t-pwm">0 / 0</div>
+          <div class="cell-sub num">Thang [-100, +100]</div>
+        </div>
+        <div class="metric-cell">
+          <div class="cell-label">Vận tốc bánh xe</div>
+          <div class="cell-val num" id="t-spd">0 / 0 pps</div>
+          <div class="cell-sub num" id="t-spd-mm">~0 mm/s</div>
+        </div>
+        <div class="metric-cell">
+          <div class="cell-label">Quãng đường tích lũy</div>
+          <div class="cell-val num" id="t-dist">0.00 m</div>
+          <div class="cell-sub num" id="t-enc">0 / 0 xung</div>
+        </div>
+      </div>
+
+      <!-- 4. Compact Teleoperation + Event Stream -->
+      <div class="sheet-section">
+        <div class="bottom-split">
+          <div>
+            <div class="log-head">
+              <span class="log-title">Lái thủ công</span>
+              <span class="section-hint num">W A S D</span>
+            </div>
+            <div class="dpad">
+              <div></div>
+              <button id="jog-fwd" class="dpad-btn" aria-label="Tiến"
+                onmousedown="startJog(48, 48)" onmouseup="stopJog()" onmouseleave="stopJog()"
+                ontouchstart="startJog(48, 48); event.preventDefault();" ontouchend="stopJog()">
+                <svg class="ico" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"></polyline></svg>
+              </button>
+              <div></div>
+
+              <button id="jog-left" class="dpad-btn" aria-label="Xoay trái"
+                onmousedown="startJog(-42, 42)" onmouseup="stopJog()" onmouseleave="stopJog()"
+                ontouchstart="startJog(-42, 42); event.preventDefault();" ontouchend="stopJog()">
+                <svg class="ico" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+              </button>
+              <button class="dpad-btn dpad-stop" onclick="stopJog()" aria-label="Dừng">
+                <svg class="ico" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"></rect></svg>
+              </button>
+              <button id="jog-right" class="dpad-btn" aria-label="Xoay phải"
+                onmousedown="startJog(42, -42)" onmouseup="stopJog()" onmouseleave="stopJog()"
+                ontouchstart="startJog(42, -42); event.preventDefault();" ontouchend="stopJog()">
+                <svg class="ico" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </button>
+
+              <div></div>
+              <button id="jog-rev" class="dpad-btn" aria-label="Lùi"
+                onmousedown="startJog(-45, -45)" onmouseup="stopJog()" onmouseleave="stopJog()"
+                ontouchstart="startJog(-45, -45); event.preventDefault();" ontouchend="stopJog()">
+                <svg class="ico" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+              <div></div>
+            </div>
+          </div>
+
+          <div class="log-pane">
+            <div class="log-head">
+              <span class="log-title">Nhật ký hoạt động</span>
+              <button class="text-btn" onclick="clearLogs()">Xóa</button>
+            </div>
+            <div id="log-box" class="log-box num"></div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

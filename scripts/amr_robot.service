@@ -1,0 +1,39 @@
+# ==============================================================================
+# SYSTEMD SERVICE CHO ROBOT TỰ HÀNH AMR (ĐỒ ÁN 2 - HCMUTE)
+# Hướng dẫn cài đặt trên Raspberry Pi 4 (Debian Bookworm):
+#   1. Sao chép file này vào /etc/systemd/system/:
+#        sudo cp /home/pi/DoAn2/scripts/amr_robot.service /etc/systemd/system/
+#   2. Thêm quyền truy cập cổng UART (/dev/ttyUSB0), I2C (/dev/i2c-1) và Camera:
+#        sudo usermod -aG dialout,i2c,video,gpio pi
+#   3. Cấu hình Safe-Shutdown trong /boot/firmware/config.txt:
+#        dtparam=i2c_arm=on
+#        dtoverlay=gpio-poweroff,gpiopin=26,active_low=0
+#   4. Kích hoạt dịch vụ tự chạy khi bật nguồn:
+#        sudo systemctl daemon-reload
+#        sudo systemctl enable amr_robot.service
+#        sudo systemctl start amr_robot.service
+#   5. Xem nhật ký hoạt động trực tiếp:
+#        journalctl -u amr_robot.service -f
+# ==============================================================================
+
+[Unit]
+Description=AMR Internal Component Transport Robot Master Service (HCMUTE)
+After=network-online.target systemd-udev-settle.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+SupplementaryGroups=dialout i2c video gpio
+WorkingDirectory=/home/pi/DoAn2/src
+Environment="PYTHONUNBUFFERED=1"
+Environment="PYTHONIOENCODING=utf-8"
+ExecStart=/usr/bin/python3 /home/pi/DoAn2/src/main.py
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGINT
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target
